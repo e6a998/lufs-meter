@@ -45,17 +45,24 @@ async function measure(file){
  <tr><th>True Peak（4倍オーバーサンプリング近似）</th><td>${tpDb.toFixed(2)} dBTP</td></tr>
  <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr>
  <tr><th>-14 LUFSへの調整量</th><td>${gainDb>=0?'+':''}${gainDb.toFixed(2)} dB（調整後True Peak ${newPeak.toFixed(2)} dBFS）</td></tr></table>${warn}
- <p><button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button>
+ <p><select id="bits"><option value="16">16bit</option><option value="24" selected>24bit</option><option value="32">32bit float</option></select>
+ <button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button>
  <button onclick="downloadVideo()">-14 LUFSに調整して動画（mp4）でダウンロード</button></p>
  <p id="ffmsg"></p>`;
 }
 function downloadNorm(){const{chans,gain,name}=window._norm;const nch=chans.length,len=chans[0].length;
- const buf=new ArrayBuffer(44+len*nch*2),v=new DataView(buf);
+ const bits=+document.getElementById('bits').value,bytes=bits/8;
+ const buf=new ArrayBuffer(44+len*nch*bytes),v=new DataView(buf);
  const wstr=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
- wstr(0,'RIFF');v.setUint32(4,36+len*nch*2,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);
- v.setUint16(20,1,true);v.setUint16(22,nch,true);v.setUint32(24,48000,true);v.setUint32(28,48000*nch*2,true);
- v.setUint16(32,nch*2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,len*nch*2,true);
- let o=44;for(let i=0;i<len;i++)for(let c=0;c<nch;c++){let x=Math.max(-1,Math.min(1,chans[c][i]*gain));v.setInt16(o,x*32767,true);o+=2;}
+ wstr(0,'RIFF');v.setUint32(4,36+len*nch*bytes,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);
+ v.setUint16(20,bits===32?3:1,true);v.setUint16(22,nch,true);v.setUint32(24,48000,true);v.setUint32(28,48000*nch*bytes,true);
+ v.setUint16(32,nch*bytes,true);v.setUint16(34,bits,true);wstr(36,'data');v.setUint32(40,len*nch*bytes,true);
+ let o=44;for(let i=0;i<len;i++)for(let c=0;c<nch;c++){let x=chans[c][i]*gain;
+  if(bits===32){v.setFloat32(o,x,true);}
+  else{x=Math.max(-1,Math.min(1,x));
+   if(bits===16)v.setInt16(o,x*32767,true);
+   else{let n=Math.round(x*8388607);v.setUint8(o,n&255);v.setUint8(o+1,(n>>8)&255);v.setUint8(o+2,(n>>16)&255);}}
+  o+=bytes;}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.download=name;a.click();}
 async function downloadVideo(){const msg=document.getElementById('ffmsg');msg.textContent='ffmpegを読み込み中…';
  try{
