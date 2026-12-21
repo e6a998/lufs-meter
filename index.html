@@ -64,11 +64,11 @@ function downloadNorm(){const{chans,gain,name}=window._norm;const nch=chans.leng
    else{let n=Math.round(x*8388607);v.setUint8(o,n&255);v.setUint8(o+1,(n>>8)&255);v.setUint8(o+2,(n>>16)&255);}}
   o+=bytes;}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.download=name;a.click();}
-async function downloadVideo(){const msg=document.getElementById('ffmsg');msg.textContent='ffmpegを読み込み中…';
+async function downloadVideo(){const msg=document.getElementById('ffmsg');msg.textContent='ffmpegを読み込み中…（初回は約30MB、数十秒かかることがあります）';
  try{
   if(!window._ffmpeg){const{FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js');
    const{toBlobURL}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js');
-   const ff=new FFmpeg();const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
+   const ff=new FFmpeg();ff.on('log',({message})=>{msg.textContent=message;});ff.on('progress',({progress})=>{msg.textContent='変換中… '+Math.round(progress*100)+'%';});const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
    await ff.load({classWorkerURL:await toBlobURL('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js','text/javascript'),coreURL:await toBlobURL(base+'/ffmpeg-core.js','text/javascript'),wasmURL:await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm')});
    window._ffmpeg=ff;}
   const ff=window._ffmpeg,{file,gain}=window._norm;const gainDb=20*Math.log10(gain);
