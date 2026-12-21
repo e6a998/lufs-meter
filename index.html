@@ -1,0 +1,45 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUFS測定</title><style>body{font-family:sans-serif;margin:2em;color:#222}#drop{border:2px dashed #999;padding:2em;text-align:center}table{border-collapse:collapse;margin-top:1em}td,th{border:1px solid #ccc;padding:.4em .8em;text-align:left}</style></head>
+<body><h1>LUFS測定</h1>
+<div id="drop">音声ファイルをドロップ、または <input type="file" id="file" accept="audio/*,video/*"></div>
+<div id="out"></div>
+<script>
+// BS.1770 K-weighting (48kHz coefficients; resample via OfflineAudioContext)
+async function measure(file){
+ const buf=await file.arrayBuffer();
+ const ctx=new OfflineAudioContext(2,1,48000);
+ const audio=await ctx.decodeAudioData(buf);
+ const nch=Math.min(2,audio.numberOfChannels), len=audio.length;
+ const chans=[];for(let c=0;c<nch;c++)chans.push(audio.getChannelData(c));
+ // K-weighting biquads (48k)
+ const shelf={b:[1.53512485958697,-2.69169618940638,1.19839281085285],a:[1,-1.69065929318241,0.73248077421585]};
+ const hp={b:[1,-2,1],a:[1,-1.99004745483398,0.99007225036621]};
+ function filt(x,f){const y=new Float64Array(x.length);let x1=0,x2=0,y1=0,y2=0;
+  for(let i=0;i<x.length;i++){const v=f.b[0]*x[i]+f.b[1]*x1+f.b[2]*x2-f.a[1]*y1-f.a[2]*y2;y[i]=v;x2=x1;x1=x[i];y2=y1;y1=v;}return y;}
+ const kw=chans.map(ch=>filt(filt(ch,shelf),hp));
+ const sr=48000, block=Math.round(sr*0.4), hop=Math.round(sr*0.1);
+ const powers=[];
+ for(let s=0;s+block<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+block;i++)sum+=ch[i]*ch[i];p+=sum/block;}powers.push(p);}
+ const loud=p=>-0.691+10*Math.log10(p);
+ const gated=powers.filter(p=>loud(p)>-70);
+ const avg=gated.reduce((a,b)=>a+b,0)/gated.length;
+ const rel=loud(avg)-10;
+ const gated2=gated.filter(p=>loud(p)>rel);
+ const integrated=loud(gated2.reduce((a,b)=>a+b,0)/gated2.length);
+ // short-term max (3s)
+ const stBlock=sr*3;let stMax=-Infinity;
+ for(let s=0;s+stBlock<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+stBlock;i++)sum+=ch[i]*ch[i];p+=sum/stBlock;}stMax=Math.max(stMax,loud(p));}
+ let peak=0;for(const ch of chans)for(let i=0;i<len;i++)peak=Math.max(peak,Math.abs(ch[i]));
+ const peakDb=20*Math.log10(peak);
+ document.getElementById('out').innerHTML=`<table>
+ <tr><th>ファイル</th><td>${file.name}</td></tr>
+ <tr><th>Integrated</th><td>${integrated.toFixed(2)} LUFS</td></tr>
+ <tr><th>Short-term max</th><td>${stMax.toFixed(2)} LUFS</td></tr>
+ <tr><th>Sample peak</th><td>${peakDb.toFixed(2)} dBFS</td></tr>
+ <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr></table>`;
+}
+const drop=document.getElementById('drop');
+drop.ondragover=e=>e.preventDefault();
+drop.ondrop=e=>{e.preventDefault();measure(e.dataTransfer.files[0]);};
+document.getElementById('file').onchange=e=>measure(e.target.files[0]);
+</script></body></html>
