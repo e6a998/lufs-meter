@@ -31,17 +31,23 @@ async function measure(file){
  for(let s=0;s+stBlock<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+stBlock;i++)sum+=ch[i]*ch[i];p+=sum/stBlock;}stMax=Math.max(stMax,loud(p));}
  let peak=0;for(const ch of chans)for(let i=0;i<len;i++)peak=Math.max(peak,Math.abs(ch[i]));
  const peakDb=20*Math.log10(peak);
- const gainDb=-14-integrated, newPeak=peakDb+gainDb;
- const warn=newPeak>0?`<p style="color:#c00">警告: -14 LUFSに合わせるとピークが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
- window._norm={chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'')+'_-14LUFS.wav'};
+ let tp=peak;for(const ch of chans)for(let i=1;i<len-2;i++){const a=ch[i-1],b=ch[i],c=ch[i+1],d=ch[i+2];
+  for(let k=1;k<4;k++){const t=k/4;const v=0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);tp=Math.max(tp,Math.abs(v));}}
+ const tpDb=20*Math.log10(tp);
+ const gainDb=-14-integrated, newPeak=tpDb+gainDb;
+ const warn=newPeak>0?`<p style="color:#c00">警告: -14 LUFSに合わせるとTrue Peakが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
+ window._norm={file,chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'')+'_-14LUFS.wav'};
  document.getElementById('out').innerHTML=`<table>
  <tr><th>ファイル</th><td>${file.name}</td></tr>
  <tr><th>Integrated</th><td>${integrated.toFixed(2)} LUFS</td></tr>
  <tr><th>Short-term max</th><td>${stMax.toFixed(2)} LUFS</td></tr>
  <tr><th>Sample peak</th><td>${peakDb.toFixed(2)} dBFS</td></tr>
+ <tr><th>True Peak（4倍オーバーサンプリング近似）</th><td>${tpDb.toFixed(2)} dBTP</td></tr>
  <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr>
- <tr><th>-14 LUFSへの調整量</th><td>${gainDb>=0?'+':''}${gainDb.toFixed(2)} dB（調整後ピーク ${newPeak.toFixed(2)} dBFS）</td></tr></table>${warn}
- <p><button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button></p>`;
+ <tr><th>-14 LUFSへの調整量</th><td>${gainDb>=0?'+':''}${gainDb.toFixed(2)} dB（調整後True Peak ${newPeak.toFixed(2)} dBFS）</td></tr></table>${warn}
+ <p><button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button>
+ <button onclick="downloadVideo()">-14 LUFSに調整して動画（mp4）でダウンロード</button></p>
+ <p id="ffmsg"></p>`;
 }
 function downloadNorm(){const{chans,gain,name}=window._norm;const nch=chans.length,len=chans[0].length;
  const buf=new ArrayBuffer(44+len*nch*2),v=new DataView(buf);
@@ -51,6 +57,21 @@ function downloadNorm(){const{chans,gain,name}=window._norm;const nch=chans.leng
  v.setUint16(32,nch*2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,len*nch*2,true);
  let o=44;for(let i=0;i<len;i++)for(let c=0;c<nch;c++){let x=Math.max(-1,Math.min(1,chans[c][i]*gain));v.setInt16(o,x*32767,true);o+=2;}
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.download=name;a.click();}
+async function downloadVideo(){const msg=document.getElementById('ffmsg');msg.textContent='ffmpegを読み込み中…';
+ try{
+  if(!window._ffmpeg){const{FFmpeg}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js');
+   const{toBlobURL}=await import('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js');
+   const ff=new FFmpeg();const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
+   await ff.load({coreURL:await toBlobURL(base+'/ffmpeg-core.js','text/javascript'),wasmURL:await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm')});
+   window._ffmpeg=ff;}
+  const ff=window._ffmpeg,{file,gain}=window._norm;const gainDb=20*Math.log10(gain);
+  msg.textContent='変換中…';
+  await ff.writeFile('in',new Uint8Array(await file.arrayBuffer()));
+  await ff.exec(['-i','in','-c:v','copy','-af','volume='+gainDb.toFixed(2)+'dB','-c:a','aac','-b:a','192k','out.mp4']);
+  const data=await ff.readFile('out.mp4');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data.buffer],{type:'video/mp4'}));
+  a.download=file.name.replace(/\.[^.]+$/,'')+'_-14LUFS.mp4';a.click();msg.textContent='';
+ }catch(e){msg.textContent='動画変換に失敗しました: '+e.message;}}
 const drop=document.getElementById('drop');
 drop.ondragover=e=>e.preventDefault();
 drop.ondrop=e=>{e.preventDefault();measure(e.dataTransfer.files[0]);};
