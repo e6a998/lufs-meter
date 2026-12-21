@@ -31,13 +31,26 @@ async function measure(file){
  for(let s=0;s+stBlock<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+stBlock;i++)sum+=ch[i]*ch[i];p+=sum/stBlock;}stMax=Math.max(stMax,loud(p));}
  let peak=0;for(const ch of chans)for(let i=0;i<len;i++)peak=Math.max(peak,Math.abs(ch[i]));
  const peakDb=20*Math.log10(peak);
+ const gainDb=-14-integrated, newPeak=peakDb+gainDb;
+ const warn=newPeak>0?`<p style="color:#c00">警告: -14 LUFSに合わせるとピークが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
+ window._norm={chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'')+'_-14LUFS.wav'};
  document.getElementById('out').innerHTML=`<table>
  <tr><th>ファイル</th><td>${file.name}</td></tr>
  <tr><th>Integrated</th><td>${integrated.toFixed(2)} LUFS</td></tr>
  <tr><th>Short-term max</th><td>${stMax.toFixed(2)} LUFS</td></tr>
  <tr><th>Sample peak</th><td>${peakDb.toFixed(2)} dBFS</td></tr>
- <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr></table>`;
+ <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr>
+ <tr><th>-14 LUFSへの調整量</th><td>${gainDb>=0?'+':''}${gainDb.toFixed(2)} dB（調整後ピーク ${newPeak.toFixed(2)} dBFS）</td></tr></table>${warn}
+ <p><button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button></p>`;
 }
+function downloadNorm(){const{chans,gain,name}=window._norm;const nch=chans.length,len=chans[0].length;
+ const buf=new ArrayBuffer(44+len*nch*2),v=new DataView(buf);
+ const wstr=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+ wstr(0,'RIFF');v.setUint32(4,36+len*nch*2,true);wstr(8,'WAVEfmt ');v.setUint32(16,16,true);
+ v.setUint16(20,1,true);v.setUint16(22,nch,true);v.setUint32(24,48000,true);v.setUint32(28,48000*nch*2,true);
+ v.setUint16(32,nch*2,true);v.setUint16(34,16,true);wstr(36,'data');v.setUint32(40,len*nch*2,true);
+ let o=44;for(let i=0;i<len;i++)for(let c=0;c<nch;c++){let x=Math.max(-1,Math.min(1,chans[c][i]*gain));v.setInt16(o,x*32767,true);o+=2;}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));a.download=name;a.click();}
 const drop=document.getElementById('drop');
 drop.ondragover=e=>e.preventDefault();
 drop.ondrop=e=>{e.preventDefault();measure(e.dataTransfer.files[0]);};
