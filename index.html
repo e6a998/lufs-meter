@@ -5,7 +5,12 @@
 <div id="out"></div>
 <script>
 // BS.1770 K-weighting (48kHz coefficients; resample via OfflineAudioContext)
+const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>isFinite(v)?v.toFixed(2):'-∞';
 async function measure(file){
+ if(!file)return;
+ document.getElementById('out').textContent='測定中…';
+ await new Promise(r=>setTimeout(r,30));
  const buf=await file.arrayBuffer();
  const ctx=new OfflineAudioContext(2,1,48000);
  let audio;try{audio=await ctx.decodeAudioData(buf);}catch(e){document.getElementById('out').textContent='このファイルの音声を読み取れませんでした（対応形式: mp4 / mov / webm / wav / mp3 / m4a など）。';return;}
@@ -14,37 +19,37 @@ async function measure(file){
  // K-weighting biquads (48k)
  const shelf={b:[1.53512485958697,-2.69169618940638,1.19839281085285],a:[1,-1.69065929318241,0.73248077421585]};
  const hp={b:[1,-2,1],a:[1,-1.99004745483398,0.99007225036621]};
- function filt(x,f){const y=new Float64Array(x.length);let x1=0,x2=0,y1=0,y2=0;
+ function filt(x,f){const y=new Float32Array(x.length);let x1=0,x2=0,y1=0,y2=0;
   for(let i=0;i<x.length;i++){const v=f.b[0]*x[i]+f.b[1]*x1+f.b[2]*x2-f.a[1]*y1-f.a[2]*y2;y[i]=v;x2=x1;x1=x[i];y2=y1;y1=v;}return y;}
  const kw=chans.map(ch=>filt(filt(ch,shelf),hp));
  const sr=48000, block=Math.round(sr*0.4), hop=Math.round(sr*0.1);
  const powers=[];
- for(let s=0;s+block<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+block;i++)sum+=ch[i]*ch[i];p+=sum/block;}powers.push(p);}
+ const bl=Math.min(block,len);for(let s=0;s+bl<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+bl;i++)sum+=ch[i]*ch[i];p+=sum/bl;}powers.push(p);if(bl<len&&s+hop+bl>len)break;}
  const loud=p=>-0.691+10*Math.log10(p);
  const gated=powers.filter(p=>loud(p)>-70);
- const avg=gated.reduce((a,b)=>a+b,0)/gated.length;
+ const avg=gated.length?gated.reduce((a,b)=>a+b,0)/gated.length:0;
  const rel=loud(avg)-10;
  const gated2=gated.filter(p=>loud(p)>rel);
- const integrated=loud(gated2.reduce((a,b)=>a+b,0)/gated2.length);
+ const integrated=gated2.length?loud(gated2.reduce((a,b)=>a+b,0)/gated2.length):-Infinity;
  // short-term max (3s)
- const stBlock=sr*3;let stMax=-Infinity;
- for(let s=0;s+stBlock<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+stBlock;i++)sum+=ch[i]*ch[i];p+=sum/stBlock;}stMax=Math.max(stMax,loud(p));}
+ const stBlock=Math.min(sr*3,len);let stMax=-Infinity;
+ for(let s=0;s+stBlock<=len;s+=hop){let p=0;for(const ch of kw){let sum=0;for(let i=s;i<s+stBlock;i++)sum+=ch[i]*ch[i];p+=sum/stBlock;}stMax=Math.max(stMax,loud(p));if(s+hop+stBlock>len)break;}
  let peak=0;for(const ch of chans)for(let i=0;i<len;i++)peak=Math.max(peak,Math.abs(ch[i]));
  const peakDb=20*Math.log10(peak);
  let tp=peak;for(const ch of chans)for(let i=1;i<len-2;i++){const a=ch[i-1],b=ch[i],c=ch[i+1],d=ch[i+2];
   for(let k=1;k<4;k++){const t=k/4;const v=0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);tp=Math.max(tp,Math.abs(v));}}
  const tpDb=20*Math.log10(tp);
- const gainDb=-14-integrated, newPeak=tpDb+gainDb;
+ const gainDb=isFinite(integrated)?-14-integrated:0, newPeak=tpDb+gainDb;
  const warn=newPeak>0?`<p style="color:#c00">警告: -14 LUFSに合わせるとTrue Peakが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
- window._norm={file,chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'')+'_-14LUFS.wav'};
+ window._norm={file,chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]/g,'_')+'_-14LUFS.wav'};
  document.getElementById('out').innerHTML=`<table>
- <tr><th>ファイル</th><td>${file.name}</td></tr>
- <tr><th>Integrated</th><td>${integrated.toFixed(2)} LUFS</td></tr>
- <tr><th>Short-term max</th><td>${stMax.toFixed(2)} LUFS</td></tr>
- <tr><th>Sample peak</th><td>${peakDb.toFixed(2)} dBFS</td></tr>
- <tr><th>True Peak（4倍オーバーサンプリング近似）</th><td>${tpDb.toFixed(2)} dBTP</td></tr>
+ <tr><th>ファイル</th><td>${esc(file.name)}</td></tr>
+ <tr><th>Integrated</th><td>${fmt(integrated)} LUFS</td></tr>
+ <tr><th>Short-term max</th><td>${fmt(stMax)} LUFS</td></tr>
+ <tr><th>Sample peak</th><td>${fmt(peakDb)} dBFS</td></tr>
+ <tr><th>True Peak（4倍オーバーサンプリング近似）</th><td>${fmt(tpDb)} dBTP</td></tr>
  <tr><th>長さ</th><td>${(len/sr).toFixed(2)} 秒</td></tr>
- <tr><th>-14 LUFSへの調整量</th><td>${gainDb>=0?'+':''}${gainDb.toFixed(2)} dB（調整後True Peak ${newPeak.toFixed(2)} dBFS）</td></tr></table>${warn}
+ <tr><th>-14 LUFSへの調整量</th><td>${isFinite(integrated)?(gainDb>=0?'+':'')+gainDb.toFixed(2)+' dB（調整後True Peak '+fmt(newPeak)+' dBFS）':'—'}</td></tr></table>${warn}
  <p><select id="bits"><option value="16">16bit</option><option value="24" selected>24bit</option><option value="32">32bit float</option></select>
  <button onclick="downloadNorm()">-14 LUFSに調整してWAVをダウンロード</button>
 </p>`;
