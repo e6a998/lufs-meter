@@ -1,8 +1,35 @@
-<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LUFS測定</title><style>body{font-family:sans-serif;margin:2em;color:#222}#drop{border:2px dashed #999;padding:2em;text-align:center}table{border-collapse:collapse;margin-top:1em}td,th{border:1px solid #ccc;padding:.4em .8em;text-align:left}</style></head>
-<body><h1>LUFS測定</h1>
+<!DOCTYPE html>
+<!-- LUFS測定 20261225-1 -->
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LUFS測定</title>
+<meta name="theme-color" content="#202020">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;padding:28px 16px 40px;background:#202020;color:#f4f7f7;
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;
+    display:flex;justify-content:center}
+  main{width:100%;max-width:760px}
+  h1{font-size:26px;margin:0 0 4px}
+  .credit{color:#2dd4bf;font-size:13px;letter-spacing:.12em;margin:0 0 18px}
+  #drop{border:2px dashed #2dd4bf;border-radius:12px;background:#292929;
+    padding:2em;text-align:center;line-height:1.8}
+  #drop input{color:#f4f7f7}
+  table{border-collapse:collapse;margin-top:1em;width:100%}
+  td,th{border:1px solid #3a4444;padding:.5em .8em;text-align:left}
+  th{background:#292929;font-weight:normal;color:#b8c4c4;white-space:nowrap}
+  select,button{background:#292929;color:#f4f7f7;border:1px solid #2dd4bf;
+    border-radius:8px;padding:.45em .9em;font:inherit;cursor:pointer}
+  button:hover{background:#2dd4bf;color:#202020}
+  nav{margin-top:36px;padding-top:16px;border-top:2px solid #2dd4bf;font-size:14px}
+  a{color:#5eead4;text-decoration:none}
+  a:hover{text-decoration:underline}
+</style></head>
+<body><main><h1>LUFS測定</h1>
+<p class="credit">橘六花 Tachibana Ricca</p>
 <div id="drop">音声・動画ファイルをドロップ、または <input type="file" id="file" accept="audio/*,video/*,.mp4,.mov,.mkv,.webm,.avi,.m4v"></div>
 <div id="out"></div>
+<nav><a href="../">橘六花 トップ</a></nav>
+</main>
 <script>
 // BS.1770 K-weighting (48kHz coefficients; resample via OfflineAudioContext)
 const esc=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -40,7 +67,7 @@ async function measure(file){
   for(let k=1;k<4;k++){const t=k/4;const v=0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);tp=Math.max(tp,Math.abs(v));}}
  const tpDb=20*Math.log10(tp);
  const gainDb=isFinite(integrated)?-14-integrated:0, newPeak=tpDb+gainDb;
- const warn=newPeak>0?`<p style="color:#c00">警告: -14 LUFSに合わせるとTrue Peakが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
+ const warn=newPeak>0?`<p style="color:#f87171">警告: -14 LUFSに合わせるとTrue Peakが ${newPeak.toFixed(2)} dBFS になり、0を超えます。</p>`:'';
  window._norm={file,chans,gain:Math.pow(10,gainDb/20),name:file.name.replace(/\.[^.]+$/,'').replace(/[\\/:*?"<>|]/g,'_')+'_-14LUFS.wav'};
  document.getElementById('out').innerHTML=`<table>
  <tr><th>ファイル</th><td>${esc(file.name)}</td></tr>
